@@ -1,13 +1,23 @@
 // fetch_prices.js
 // Descarga el listado oficial de precios de carburantes del Ministerio para la
 // Transición Ecológica y genera un JSON pequeño con las medias nacionales por
-// tipo de combustible. Pensado para ejecutarse a diario desde GitHub Actions.
+// tipo de combustible. Se ejecuta a diario desde GitHub Actions.
+// Si el servidor del Ministerio no responde (error 503, cortes, lentitud),
+// reintenta varias veces con esperas cada vez más largas antes de rendirse.
 // Requiere Node 18+ (usa fetch nativo).
 
 const fs = require("fs");
 
-const MINETUR_URL =
+const URL_MINETUR =
+  process.env.MINETUR_URL ||
   "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/";
+
+// Esperas (en segundos) entre intentos: 6 intentos en total, ~7 minutos máximo.
+const ESPERAS_SEG = (process.env.ESPERAS_SEG || "15,30,60,120,180")
+  .split(",")
+  .map(Number);
+
+const TIMEOUT_MS = 90000; // máximo por intento
 
 function parseNumEs(v) {
   if (v === undefined || v === null || v === "") return null;
@@ -22,15 +32,50 @@ function promedio(valores) {
   return Math.round((suma / limpio.length) * 1000) / 1000;
 }
 
-async function main() {
-  const res = await fetch(MINETUR_URL, {
-    headers: { "User-Agent": "javier-berchez-calculadora/1.0 (uso personal)" },
-  });
-  if (!res.ok) throw new Error("Error al descargar precios: HTTP " + res.status);
+const dormir = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  const data = await res.json();
-  const lista = data.ListaEESSPrecio || [];
-  if (!lista.length) throw new Error("El Ministerio no ha devuelto estaciones");
+async function descargar() {
+  const ctrl = new AbortController();
+  const temporizador = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(URL_MINETUR, {
+      signal: ctrl.signal,
+      headers: {
+        Accept: "application/json",
+        "User-Agent": "javier-berchez-calculadora/1.0 (uso personal)",
+      },
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    if (!data.ListaEESSPrecio || !data.ListaEESSPrecio.length) {
+      throw new Error("El Ministerio no ha devuelto estaciones");
+    }
+    return data;
+  } finally {
+    clearTimeout(temporizador);
+  }
+}
+
+async function descargarConReintentos() {
+  let ultimoError;
+  for (let i = 0; i <= ESPERAS_SEG.length; i++) {
+    try {
+      return await descargar();
+    } catch (err) {
+      ultimoError = err;
+      console.error(`Intento ${i + 1} fallido: ${err.message}`);
+      if (i < ESPERAS_SEG.length) {
+        console.error(`Reintentando en ${ESPERAS_SEG[i]} segundos...`);
+        await dormir(ESPERAS_SEG[i] * 1000);
+      }
+    }
+  }
+  throw new Error("Error al descargar precios tras varios intentos: " + ultimoError.message);
+}
+
+async function main() {
+  const data = await descargarConReintentos();
+  const lista = data.ListaEESSPrecio;
 
   const salida = {
     actualizado: new Date().toISOString(),
@@ -49,6 +94,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err.message);
   process.exit(1);
 });
