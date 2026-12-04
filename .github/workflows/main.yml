@@ -2,7 +2,10 @@ name: Actualizar precios de carburantes
 
 on:
   schedule:
-    - cron: "0 5 * * *"
+    # Dos ejecuciones al día (en minutos "raros" para evitar los atascos de
+    # GitHub en las horas en punto). Si el Ministerio falla en una, la otra lo cubre.
+    - cron: "17 5 * * *"
+    - cron: "41 13 * * *"
   workflow_dispatch: {}
 
 permissions:
@@ -11,6 +14,7 @@ permissions:
 jobs:
   actualizar:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
