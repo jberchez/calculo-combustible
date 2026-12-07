@@ -8,9 +8,18 @@
 
 const fs = require("fs");
 
-const URL_MINETUR =
+// El Ministerio publica los mismos datos en dos direcciones. Probamos las dos
+// en cada intento: si una devuelve error (p. ej. 503), usamos la otra.
+const URLS_MINETUR = (
   process.env.MINETUR_URL ||
-  "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/";
+  [
+    "https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/",
+    "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/",
+  ].join(",")
+)
+  .split(",")
+  .map((u) => u.trim())
+  .filter(Boolean);
 
 // Esperas (en segundos) entre intentos: 6 intentos en total, ~7 minutos máximo.
 const ESPERAS_SEG = (process.env.ESPERAS_SEG || "15,30,60,120,180")
@@ -34,11 +43,11 @@ function promedio(valores) {
 
 const dormir = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function descargar() {
+async function descargar(url) {
   const ctrl = new AbortController();
   const temporizador = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(URL_MINETUR, {
+    const res = await fetch(url, {
       signal: ctrl.signal,
       headers: {
         Accept: "application/json",
@@ -58,16 +67,21 @@ async function descargar() {
 
 async function descargarConReintentos() {
   let ultimoError;
-  for (let i = 0; i <= ESPERAS_SEG.length; i++) {
-    try {
-      return await descargar();
-    } catch (err) {
-      ultimoError = err;
-      console.error(`Intento ${i + 1} fallido: ${err.message}`);
-      if (i < ESPERAS_SEG.length) {
-        console.error(`Reintentando en ${ESPERAS_SEG[i]} segundos...`);
-        await dormir(ESPERAS_SEG[i] * 1000);
+  for (let ronda = 0; ronda <= ESPERAS_SEG.length; ronda++) {
+    for (const url of URLS_MINETUR) {
+      const host = new URL(url).host;
+      try {
+        const data = await descargar(url);
+        console.log(`Datos obtenidos de ${host} (ronda ${ronda + 1})`);
+        return data;
+      } catch (err) {
+        ultimoError = err;
+        console.error(`Ronda ${ronda + 1}, ${host}: ${err.message}`);
       }
+    }
+    if (ronda < ESPERAS_SEG.length) {
+      console.error(`Reintentando en ${ESPERAS_SEG[ronda]} segundos...`);
+      await dormir(ESPERAS_SEG[ronda] * 1000);
     }
   }
   throw new Error("Error al descargar precios tras varios intentos: " + ultimoError.message);
