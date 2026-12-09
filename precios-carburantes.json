@@ -1,11 +1,11 @@
 {
-  "actualizado": "2026-12-08T16:47:45.722Z",
-  "fecha_fuente": "08/12/2026 17:47:15",
-  "num_estaciones": 11542,
+  "actualizado": "2026-12-09T00:19:00.199Z",
+  "fecha_fuente": "09/12/2026 1:18:36",
+  "num_estaciones": 11535,
   "gasolina95": 1.461,
-  "gasolina98": 1.657,
-  "gasoleoA": 1.689,
-  "gasoleoPremium": 1.785,
+  "gasolina98": 1.656,
+  "gasoleoA": 1.688,
+  "gasoleoPremium": 1.784,
   "biodiesel": 1.591,
   "glp": 1.133
 }
